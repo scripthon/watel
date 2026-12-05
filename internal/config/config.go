@@ -32,7 +32,15 @@ type Config struct {
 
 	// LogLevel is passed to whatsmeow's logger: DEBUG, INFO, WARN, ERROR.
 	LogLevel string
+
+	// CompanionMode is the identity the bridge presents when pairing:
+	// android (default, receives view-once media), smb (WhatsApp Business)
+	// or web (a plain WhatsApp Web client).
+	CompanionMode string
 }
+
+// companionModes lists the accepted WA_COMPANION_MODE values.
+var companionModes = map[string]bool{"android": true, "smb": true, "web": true}
 
 // Load reads configuration from .env (if present) and then the process environment.
 // Real environment variables win over .env entries.
@@ -46,6 +54,11 @@ func Load(envFile string) (*Config, error) {
 		PairPhone:         strings.TrimPrefix(strings.TrimSpace(os.Getenv("WA_PAIR_PHONE")), "+"),
 		MirrorOwnMessages: envBool("MIRROR_OWN_MESSAGES", true),
 		LogLevel:          envOr("LOG_LEVEL", "INFO"),
+		CompanionMode:     strings.ToLower(envOr("WA_COMPANION_MODE", "android")),
+	}
+
+	if !companionModes[cfg.CompanionMode] {
+		return nil, fmt.Errorf("WA_COMPANION_MODE %q is not one of android, smb, web", cfg.CompanionMode)
 	}
 
 	if cfg.TelegramToken == "" {

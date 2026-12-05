@@ -71,6 +71,9 @@ type Options struct {
 	// MirrorOwnMessages forwards messages you send from your own phone too.
 	MirrorOwnMessages bool
 	LogLevel          string
+	// CompanionMode is the identity used when pairing: ModeAndroid, ModeSMB
+	// or ModeWeb. Empty means ModeWeb, whatsmeow's own default.
+	CompanionMode string
 }
 
 // Client is a connected WhatsApp account.
@@ -94,6 +97,13 @@ type Client struct {
 
 // New opens the session database and builds a client. It does not connect yet.
 func New(ctx context.Context, opts Options) (*Client, error) {
+	if opts.CompanionMode == "" {
+		opts.CompanionMode = ModeWeb
+	}
+	if err := applyCompanionMode(opts.CompanionMode); err != nil {
+		return nil, err
+	}
+
 	if dir := filepath.Dir(opts.SessionDB); dir != "" && dir != "." {
 		if err := os.MkdirAll(dir, 0o750); err != nil {
 			return nil, fmt.Errorf("create session dir: %w", err)
@@ -115,7 +125,12 @@ func New(ctx context.Context, opts Options) (*Client, error) {
 
 	device, err := container.GetFirstDevice(ctx)
 	if err != nil {
+		container.Close()
 		return nil, fmt.Errorf("load device: %w", err)
+	}
+	if err := checkPairedMode(device.ID != nil, modeFile(opts.SessionDB), opts.CompanionMode); err != nil {
+		container.Close()
+		return nil, err
 	}
 
 	c := &Client{
@@ -124,6 +139,11 @@ func New(ctx context.Context, opts Options) (*Client, error) {
 		log:       clientLog,
 		opts:      opts,
 		queue:     make(chan any, 512),
+	}
+	if opts.CompanionMode != ModeWeb {
+		// whatsmeow would derive "Android" (e) from the device props, which is
+		// reported to make QR pairing time out; Baileys sends Chrome here too.
+		c.cli.QRClientType = whatsmeow.PairClientChrome
 	}
 	c.cli.AddEventHandler(c.handleEvent)
 
@@ -241,6 +261,11 @@ func (c *Client) handleEvent(rawEvt any) {
 		c.handleMessage(evt)
 	case *events.UndecryptableMessage:
 		c.handleUndecryptable(evt)
+	case *events.PairSuccess:
+		if err := recordPairedMode(modeFile(c.opts.SessionDB), c.opts.CompanionMode); err != nil {
+			c.log.Warnf("Record companion mode: %v", err)
+		}
+		c.log.Infof("Paired in %s mode", c.opts.CompanionMode)
 	case *events.Connected:
 		c.log.Infof("Connected to WhatsApp")
 	case *events.LoggedOut:
@@ -330,7 +355,10 @@ func (c *Client) describeUnavailable(ctx context.Context, evt *events.Undecrypta
 
 	text := "🔒 A message could not be delivered to this linked device. Open WhatsApp on your phone to see it."
 	if evt.UnavailableType == events.UnavailableTypeViewOnce {
-		text = "👁 View-once message. Reply to it from WhatsApp and the bridge will try to read it here."
+		text = "👁 View-once message, withheld from this linked device. Reply to it from WhatsApp and the bridge will try to read it here."
+		if c.opts.CompanionMode == ModeWeb {
+			text = "👁 View-once message, withheld from this linked device. Set WA_COMPANION_MODE=android and pair again to receive view-once media here, or reply to it from WhatsApp to try reading it."
+		}
 	}
 
 	// The push name on our own messages is ours, not the contact's.

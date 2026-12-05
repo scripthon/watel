@@ -77,6 +77,7 @@ func run(envFile string) error {
 		PairPhone:         cfg.PairPhone,
 		MirrorOwnMessages: cfg.MirrorOwnMessages,
 		LogLevel:          cfg.LogLevel,
+		CompanionMode:     cfg.CompanionMode,
 	})
 	if err != nil {
 		return err

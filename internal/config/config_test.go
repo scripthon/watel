@@ -11,7 +11,7 @@ func clearEnv(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
 		"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_OWNER_ID",
-		"BRIDGE_DB", "SESSION_DB", "WA_PAIR_PHONE", "MIRROR_OWN_MESSAGES", "LOG_LEVEL",
+		"BRIDGE_DB", "SESSION_DB", "WA_PAIR_PHONE", "MIRROR_OWN_MESSAGES", "LOG_LEVEL", "WA_COMPANION_MODE",
 	} {
 		t.Setenv(key, "")
 		os.Unsetenv(key)
@@ -58,6 +58,41 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if cfg.LogLevel != "INFO" {
 		t.Errorf("LogLevel = %q, want INFO", cfg.LogLevel)
+	}
+	if cfg.CompanionMode != "android" {
+		t.Errorf("CompanionMode = %q, want android, the only mode that receives view-once media", cfg.CompanionMode)
+	}
+}
+
+func TestLoadCompanionMode(t *testing.T) {
+	for _, tc := range []struct {
+		raw, want string
+		wantErr   bool
+	}{
+		{raw: "android", want: "android"},
+		{raw: " SMB ", want: "smb"},
+		{raw: "Web", want: "web"},
+		{raw: "ios", wantErr: true},
+	} {
+		clearEnv(t)
+		t.Setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+		t.Setenv("TELEGRAM_CHAT_ID", "-1001234567890")
+		t.Setenv("WA_COMPANION_MODE", tc.raw)
+
+		cfg, err := Load(filepath.Join(t.TempDir(), "absent.env"))
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("WA_COMPANION_MODE=%q: expected an error", tc.raw)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("WA_COMPANION_MODE=%q: %v", tc.raw, err)
+			continue
+		}
+		if cfg.CompanionMode != tc.want {
+			t.Errorf("WA_COMPANION_MODE=%q: CompanionMode = %q, want %q", tc.raw, cfg.CompanionMode, tc.want)
+		}
 	}
 }
 

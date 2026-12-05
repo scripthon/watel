@@ -128,6 +128,9 @@ func TestViewOnceIsReportedAsNotice(t *testing.T) {
 		if !strings.Contains(strings.ToLower(msg.Text), "reply") {
 			t.Errorf("Text = %q, want it to suggest replying to read it", msg.Text)
 		}
+		if !strings.Contains(msg.Text, "WA_COMPANION_MODE=android") {
+			t.Errorf("Text = %q, want it to point at WA_COMPANION_MODE=android", msg.Text)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no notice was delivered for a view-once message")
 	}

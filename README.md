@@ -171,19 +171,56 @@ Behaviour worth knowing:
 - **Size limits**: Telegram caps bots at 50 MB for uploads and 20 MB for
   downloads. Anything above that is not transferred; a note appears in the
   topic instead, so nothing disappears silently.
-- **View-once messages** are withheld from linked devices — the server only
-  sends an empty placeholder (`<unavailable type="view_once">`), and the
-  follow-up request to the phone is refused. The bridge posts a note in the
-  matching topic. The RVO trick recovers the media anyway: reply to the
-  view-once message from WhatsApp (any text is fine), and because your reply
-  quotes it, WhatsApp sends the media along inside the quote. The bridge sees
-  that quoted media and forwards it into the topic. It only works if the reply
-  is made *from WhatsApp* — replying from Telegram alone cannot unlock it.
+- **View-once messages** arrive as normal media, labelled `👁 (view once)`.
+  This works because the bridge pairs as an Android companion by default
+  (`WA_COMPANION_MODE=android`, see below). A plain WhatsApp Web client is only
+  sent an empty placeholder for view-once messages; in that case the bridge
+  posts a note in the topic instead. Replying to the view-once from WhatsApp
+  (the RVO trick) is still tried as a fallback, but WhatsApp has since stopped
+  including a downloadable copy in the quote (`no url present`).
 - **A deleted topic** in Telegram is detected from the send error: the bridge
   creates a fresh topic for that contact and re-delivers the message.
 - **Hidden numbers (LID)**: WhatsApp now sometimes uses `@lid` identities
   instead of phone numbers. The bridge normalises them back to the phone number
   when it is known, so one contact does not end up with two topics.
+
+## Companion mode
+
+`WA_COMPANION_MODE` decides which kind of device the bridge claims to be when
+it links to your WhatsApp account. WhatsApp decides what a linked device may
+receive from that identity, and only at pairing time.
+
+| Value | Use for | View-once media |
+| --- | --- | --- |
+| `android` (default) | a regular WhatsApp account | ✅ delivered |
+| `smb` | a WhatsApp Business account, which refuses `android` | ✅ reported to work, untested here |
+| `web` | the plain WhatsApp Web identity the bridge used before | ❌ placeholder only |
+
+- **Changing the mode means pairing again.** The bridge records the mode next
+  to the session (`whatsapp.db.mode`) and refuses to start when it no longer
+  matches, because logging in under a new identity changes nothing on
+  WhatsApp's side. To switch: stop the bridge, move `whatsapp.db*` out of the
+  way (nothing needs deleting), start it and pair again. `bridge.db` is
+  separate, so every topic stays linked to its contact. With Docker:
+
+  ```bash
+  docker compose down
+  docker run --rm -v watel_watel-data:/data alpine \
+    sh -c 'mkdir -p /data/web-backup && mv /data/whatsapp.db* /data/web-backup/'
+  docker compose run --rm watel   # pair, then Ctrl-C
+  docker compose up -d
+  ```
+
+  To go back, move the files back and set the old mode. That only works while
+  the old device is still listed under **Linked devices** on the phone, so
+  remove it there once the new mode has proven itself.
+- **Upgrading from an older version:** existing sessions were paired as `web`,
+  so with the new default the bridge stops with an error until you either pair
+  again or set `WA_COMPANION_MODE=web`.
+- `android` and `smb` copy what [Baileys](https://github.com/WhiskeySockets/Baileys)
+  does (PR #2201, issue #2782). They are not what WhatsApp's own clients do as
+  a linked device, so they may stop working, and an unusual client carries a
+  higher risk of the account being restricted.
 
 ## Notes
 
